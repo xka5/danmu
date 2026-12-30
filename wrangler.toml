@@ -7,8 +7,13 @@ compatibility_flags = ["nodejs_compat"]
 [previews]
 
 [vars]
-SOURCE_ORDER = "tencent,iqiyi,youku,imgo,bilibili,360,douban"
+SOURCE_ORDER = "tencent,iqiyi,youku,imgo,bilibili,360"
 MERGE_SOURCE_PAIRS = "tencent&iqiyi"
 PLATFORM_ORDER = "qq&qiyi,qq,qiyi,youku,imgo,bilibili1"
 TITLE_PLATFORM_MAP = "新聊斋->qq&qiyi"
 RATE_LIMIT_MAX_REQUESTS = "0"
+SEARCH_CACHE_MINUTES = "30"
+COMMENT_CACHE_MINUTES = "30"
+COMMENT_CACHE_MIN_COUNT = "0"
+MAX_ANIMES = "1000"
+MAX_LAST_SELECT_MAP = "1000"
