@@ -479,7 +479,7 @@ export async function getFongmiDanmaku(url, req) {
     if (!candidate?.commentUrl || seen.has(candidate.commentUrl)) continue;
     seen.add(candidate.commentUrl);
     items.push({
-      name: `${candidate.anime.animeTitle} - ${candidate.episode.episodeTitle}`,
+      name: `${candidate.anime.animeTitle} - 第${candidate.episode.episodeNumber || candidate.index + 1}集 ${candidate.episode.episodeTitle}`,
       url: candidate.commentUrl
     });
     if (items.length >= 1000) break;
