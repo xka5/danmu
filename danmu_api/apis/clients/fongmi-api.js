@@ -36,6 +36,7 @@ const FONGMI_EPISODE_PATTERNS = [
   { pattern: /(?:第\s*)?[零一二三四五六七八九十百\d]+\s*季\s*[|｜]\s*(\d{1,4})/, group: 1 },  // 第1季|18 / 第一季｜05 (Emby格式)
   { pattern: /[\[【\(（](\d{1,4})[\]】\)）]/, group: 1 },                    // [05] / 【05】 / (05)
   { pattern: /@@@(\d{1,4})/, group: 1 },                                    // 剧名@@@5
+  { pattern: /(?:^|】\s*|\]\s*)(\d{1,4})[:：]/, group: 1 },                  // 【qq】 01:美人首 / 01：标题
   { pattern: /(?:^|[\s_\-])(\d{1,4})x(?:[\s_\-]|$)/i, group: 1 },          // 1x05 / 2-3x12-
   { pattern: /\s(\d{1,4})\.(?:mp4|mkv|avi|mov|mp3|1080|720|4k|2k)/i, group: 1 },  // 剧 05.mp4 / 名 12.1080p
   { pattern: /[_\-](\d{1,4})(?:\s|$|\.)/, group: 1 },                       // 剧名_05 / 名-12.
@@ -337,6 +338,14 @@ function scoreFongmiEpisodeMatch(anime, episode, targetEpisode, index, useIndexB
   const animeSeason = extractSeasonNumberFromAnimeTitle(anime?.animeTitle || "").season;
   if (targetSeason !== null && animeSeason !== null) {
     score += targetSeason === animeSeason ? 5000 : -12000;
+  }
+
+  // 非正片集（彩蛋/花絮/预告等）重罚：集标题过滤未启用时，「彩蛋1」会因尾数 1
+  // 命中集数加分抢在第1集前面，壳子自动选首条就只剩几条彩蛋弹幕。
+  // 目标本身在找这类内容时不罚。
+  const nonFormalPattern = /彩蛋|花絮|预告|特辑|番外|幕后|先导|抢先|加更|速看|看点|NG|片花|专访|访谈/;
+  if (nonFormalPattern.test(episodeTitle) && !nonFormalPattern.test(String(targetEpisode || ""))) {
+    score -= 20000;
   }
 
   const episodeDate = extractDateDigits(episodeTitle);

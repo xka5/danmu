@@ -767,24 +767,22 @@ export default class TencentSource extends BaseSource {
 
     log("info", `[tencent] vid: ${vid}`);
 
-    // 获取页面标题
-    let res;
+    // 页面标题仅用于日志，抓取失败绝不能中断取流：
+    // v.qq.com 页面间歇超时曾导致整集腾讯弹幕归零（只剩合并的爱奇艺少量弹幕）。
     try {
-      res = await httpGet(id, {
+      const res = await httpGet(id, {
+        timeout: 3000,
         headers: {
           "Content-Type": "application/json",
           "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
         },
       });
+      const titleMatch = typeof res?.data === "string" ? res.data.match(/<title[^>]*>(.*?)<\/title>/i) : null;
+      const title = titleMatch ? titleMatch[1].split("_")[0] : "未知标题";
+      log("info", `[tencent] 标题: ${title}`);
     } catch (error) {
-      log("error", "[tencent] 请求页面失败:", error);
-      return [];
+      log("warn", "[tencent] 请求页面标题失败，继续取弹幕分片:", error?.message || error);
     }
-
-    // 使用正则表达式提取 <title> 标签内容
-    const titleMatch = res.data.match(/<title[^>]*>(.*?)<\/title>/i);
-    const title = titleMatch ? titleMatch[1].split("_")[0] : "未知标题";
-    log("info", `[tencent] 标题: ${title}`);
 
     // 普通弹幕流程只需要分片列表，不请求仅用于时长展示的 getinfo
     const segmentResult = await this.getEpisodeDanmuSegments(id, false);
@@ -795,10 +793,13 @@ export default class TencentSource extends BaseSource {
     const segmentList = segmentResult.segmentList;
     log("info", `[tencent] 弹幕分段数量: ${segmentList.length}`);
 
-    // 分批请求弹幕分片，防止长视频一次性 fan-out 数百个上游请求
-    const concurrency = Math.max(1, Number(globals.tencentConcurrency) || 100);
+    // 分批请求弹幕分片，防止长视频一次性 fan-out 数百个上游请求。
+    // 默认并发封顶 32：86 个分片全并发在 serverless 出口容易触发上游限流/连接重置，
+    // 失败分片再以低并发重试一轮，避免整集弹幕因一时限流归零。
+    const concurrency = Math.max(1, Math.min(Number(globals.tencentConcurrency) || 32, 64));
     let contents = [];
     let fulfilledCount = 0;
+    const failedSegments = [];
     for (let batchStart = 0; batchStart < segmentList.length; batchStart += concurrency) {
       const batch = segmentList.slice(batchStart, batchStart + concurrency);
       const batchPromises = batch.map(segment => this.getEpisodeSegmentDanmu(segment));
@@ -812,7 +813,21 @@ export default class TencentSource extends BaseSource {
           fulfilledCount++;
           contents.push(...result.value);
         } else {
+          failedSegments.push(segment);
           log("warn", `[tencent] 第 ${segmentIndex} 个分片请求失败: ${result.reason?.message || result.reason}（${segment.segment_start}-${segment.segment_end}s）`);
+        }
+      }
+    }
+    if (failedSegments.length > 0) {
+      log("info", `[tencent] 失败分片低并发重试: ${failedSegments.length} 段`);
+      for (let batchStart = 0; batchStart < failedSegments.length; batchStart += 8) {
+        const batch = failedSegments.slice(batchStart, batchStart + 8);
+        const batchResults = await Promise.allSettled(batch.map(segment => this.getEpisodeSegmentDanmu(segment)));
+        for (const result of batchResults) {
+          if (result.status === "fulfilled") {
+            fulfilledCount++;
+            contents.push(...result.value);
+          }
         }
       }
     }

@@ -78,4 +78,14 @@ test('fongmi-api season aware scoring', () => {
   // 目标无季标注: 完全不受影响(向后兼容); 文本包含加分(+4500)为原有行为
   const plain = mk('凡人修仙传', '第05集', 4);
   assert.equal(scoreOf(plain, '凡人修仙传 第05集'), 196 + 7000 + 4000 + 4500);
+
+  // 非正片集不得抢首条: 集标题过滤未启用时「彩蛋1」尾数命中集数加分,
+  // 曾排在第1集前面导致壳子自动选到只有几条的彩蛋弹幕
+  const ep1 = mk('新聊斋(2026)【电视剧】from tencent&iqiyi', '【qq&qiyi】 01:美人首(一) 志怪经典再现', 0);
+  const caidan = mk('新聊斋(2026)【电视剧】from tencent&iqiyi', '【qq】 彩蛋1', 33);
+  const bestEp1 = [caidan, ep1].map(c => ({ ...c, score: scoreOf(c, '1') }))
+    .sort((a, b) => b.score - a.score)[0];
+  assert.ok(bestEp1.episode.episodeTitle.includes('美人首'), 'episode=1 自动首条必须是正片第1集');
+  // 目标本身找彩蛋时不罚
+  assert.ok(scoreOf(caidan, '彩蛋1') > scoreOf(ep1, '彩蛋1'));
 });
