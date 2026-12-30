@@ -7,7 +7,7 @@ compatibility_flags = ["nodejs_compat"]
 [previews]
 
 [vars]
-SOURCE_ORDER = "tencent,iqiyi,youku,imgo,bilibili,360"
+SOURCE_ORDER = "tencent,iqiyi,360"
 MERGE_SOURCE_PAIRS = "tencent&iqiyi"
 PLATFORM_ORDER = "qq&qiyi,qq,qiyi,youku,imgo,bilibili1"
 TITLE_PLATFORM_MAP = "新聊斋->qq&qiyi"
