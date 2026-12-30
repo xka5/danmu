@@ -232,6 +232,7 @@ function buildFongmiApiBase(req) {
     : path;
   routePath = routePath.replace(/\/+$/, "");
   routePath = routePath.replace(/\/api\/v2\/fongmi\/danmaku$/, "");
+  routePath = routePath.replace(/\/fongmi\/danmaku$/, "");
   routePath = routePath.replace(/\/danmaku$/, "");
 
   return `${reqUrl.origin}${tokenPrefix}${routePath}`;
