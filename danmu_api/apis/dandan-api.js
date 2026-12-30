@@ -51,6 +51,7 @@ import BilibiliSource from "../sources/bilibili.js"; // resolveB23Link 为 Bilib
 import { Anime, AnimeMatch, Episodes, Bangumi } from "../models/dandan-model.js";
 import { createPhaseTimer, describeConfigValue, maskCredentialParams, markStepActive, peekConfigEffects, traceStep, recordConfigEffect } from "../utils/pipeline-trace.js";
 import { searchBangumiData, getBangumiDataGeneration } from '../utils/bangumi-data-util.js';
+import { decodeCommentLink, isSelfContainedCommentId } from '../utils/comment-link-util.js';
 
 // =====================
 // 兼容弹弹play接口
@@ -4245,7 +4246,7 @@ export function buildBangumiData(anime, idParam = "", preferredPlatform = null, 
  * @param {string|null} cacheKey 可选的已带偏移签名的缓存键
  * @returns {Promise<Array>} 合并后的弹幕列表
  */
-async function fetchMergedComments(url, animeTitle, commentId) {
+async function fetchMergedComments(url, animeTitle, commentId, episodeTitleOverride = null) {
   const parts = url.split(MERGE_DELIMITER);
   const partMetas = parts.map((part) => {
     const firstColonIndex = part.indexOf(':');
@@ -4413,7 +4414,8 @@ async function fetchMergedComments(url, animeTitle, commentId) {
   // 按来源分别应用弹幕时间偏移（对齐后、合并前）
   const appliedPartOffsets = new Array(results.length).fill(null);
   if (globals.danmuOffsetRules?.length > 0 && animeTitle && commentId) {
-    const [, , episodeTitle] = findAnimeIdByCommentId(commentId);
+    const [, , mappedEpisodeTitle] = findAnimeIdByCommentId(commentId);
+    const episodeTitle = episodeTitleOverride || mappedEpisodeTitle;
     if (episodeTitle) {
       let { baseTitle, fullTitle, season, episode } = extractAnimeInfo(animeTitle, episodeTitle);
       season ??= 1;
@@ -4526,10 +4528,20 @@ export async function getComment(path, queryFormat, segmentFlag, clientIp, inclu
   const cacheEpoch = getCommentCacheEpoch();
   const phase = createPhaseTimer();
   markStepActive('弹幕·资源定位');
-  const commentId = parseInt(path.split("/").pop());
-  let animeTitle = findAnimeTitleById(commentId);
-  let url = findUrlById(commentId);
-  let title = findTitleById(commentId);
+  const commentSegment = decodeURIComponent(path.split("/").pop() || "");
+  // 自包含链接（s1. 开头）：源站信息在链接载荷里，验签后直接取流，不查内存映射，
+  // 冷启动/重新部署后依然有效。旧数字 episodeId 保持原映射逻辑兼容。
+  const selfContained = isSelfContainedCommentId(commentSegment)
+    ? await decodeCommentLink(commentSegment)
+    : null;
+  if (isSelfContainedCommentId(commentSegment) && !selfContained) {
+    log("error", "[system] [LogVar-API] Self-contained comment link signature invalid");
+    return jsonResponse({ count: 0, comments: [] }, 404);
+  }
+  const commentId = selfContained ? 0 : parseInt(commentSegment);
+  let animeTitle = selfContained ? selfContained.animeTitle : findAnimeTitleById(commentId);
+  let url = selfContained ? selfContained.url : findUrlById(commentId);
+  let title = selfContained ? selfContained.title : findTitleById(commentId);
   let plat = title ? extractEpisodeTitle(title) : null;
   if (url?.startsWith('local:')) {
     phase('弹幕·资源定位', {
@@ -4619,7 +4631,7 @@ export async function getComment(path, queryFormat, segmentFlag, clientIp, inclu
     let videoDuration = shouldAttachDuration ? await resolveMergedDuration(url) : null;
     if (shouldAttachDuration) {
       const [, cachedSource, cachedEpisodeTitle] = findAnimeIdByCommentId(commentId);
-      const { rule, offset } = resolveCommentOffsetRule(animeTitle, cachedEpisodeTitle, commentId, cachedSource);
+      const { rule, offset } = resolveCommentOffsetRule(animeTitle, cachedEpisodeTitle || title, commentId, cachedSource);
       videoDuration = offsetDuration(videoDuration, offset, rule?.usePercent === true);
     }
     const responseData = buildDanmuResponse(
@@ -4665,7 +4677,7 @@ export async function getComment(path, queryFormat, segmentFlag, clientIp, inclu
   const fetchEpisodeDanmus = async () => {
     let fetched = [];
     if (url && url.includes(MERGE_DELIMITER)) {
-      fetched = await fetchMergedComments(url, animeTitle, commentId);
+      fetched = await fetchMergedComments(url, animeTitle, commentId, title);
     } else {
       const commentUrl = cleanUrl;
       const isHongguoUrl = isHongguoPlayerUrl(commentUrl) || isHongguoSeriesId(commentUrl);

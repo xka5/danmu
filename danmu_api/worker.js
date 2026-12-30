@@ -10,6 +10,7 @@ import AIClient from './utils/ai-util.js';
 import { getBangumi, getComment, getCommentByUrl, getSegmentComment, matchAnime, resolveCommentCacheKey, searchAnime, searchEpisodes } from "./apis/dandan-api.js";
 import { handleFavoriteAdd, handleFavoriteList, handleFavoriteRefresh, handleFavoriteRemove, handleFavoriteSchedule } from "./apis/favorite-api.js";
 import { getFongmiDanmaku } from "./apis/clients/fongmi-api.js";
+import { decodeCommentLink, isSelfContainedCommentId } from "./utils/comment-link-util.js";
 import { handleConfig, handleUI, handleLogs, handleClearLogs, handleDeploy, handleClearCache, handleReqRecords, handleInterfaceDetail, handleCacheAnimes, handleRemoteMappingRefresh, handleRemoteAutoMatchMappingRefresh } from "./apis/system-api.js";
 import { handleForwardTrace } from "./apis/forward-trace-api.js";
 import { handleSetEnv, handleAddEnv, handleDelEnv, handleAiVerify, handleDandanplayVerify } from "./apis/env-api.js";
@@ -562,8 +563,14 @@ async function handleRequest(req, env, deployPlatform, clientIp, lifecycleContex
       );
     }
 
-    const commentId = parseInt(path.split("/").pop());
-    let urlForComment = findUrlById(commentId);
+    const commentSegment = decodeURIComponent(path.split("/").pop() || "");
+    // 自包含链接从载荷取源站 url 做缓存/限流预查；旧数字 id 走内存映射
+    let urlForComment = null;
+    if (isSelfContainedCommentId(commentSegment)) {
+      urlForComment = (await decodeCommentLink(commentSegment))?.url || null;
+    } else {
+      urlForComment = findUrlById(parseInt(commentSegment));
+    }
 
     let cacheState = null;
     if (urlForComment) {

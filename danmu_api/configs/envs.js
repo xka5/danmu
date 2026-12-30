@@ -713,6 +713,7 @@ export class Envs {
       // API配置
       'TOKEN': { category: 'api', type: 'text', description: 'API访问令牌', accessor: 'token' , sensitive: true },
       'ADMIN_TOKEN': { category: 'api', type: 'text', description: '系统管理访问令牌', accessor: 'adminToken' , sensitive: true },
+      'COMMENT_LINK_SECRET': { category: 'api', type: 'text', description: '自包含弹幕链接签名密钥，留空时用 TOKEN 派生；改动后旧自包含链接失效', accessor: 'commentLinkSecret' , sensitive: true },
       'FAVORITE_REQUIRE_ADMIN': { category: 'api', type: 'boolean', description: '收藏写入和管理接口是否必须使用 ADMIN_TOKEN，默认关闭；收藏列表始终可公开读取', accessor: 'favoriteRequireAdmin' },
       'LOCAL_DANMU_NOT_REQUIRE_ADMIN': { category: 'api', type: 'boolean', description: '本地弹幕上传和删除是否无需 ADMIN 权限，默认 false；开启后允许普通 TOKEN 用户上传和删除，ADMIN_TOKEN 始终允许；普通 TOKEN 用户可查看已导入列表', accessor: 'localDanmuNotRequireAdmin' },
       'RATE_LIMIT_MAX_REQUESTS': { category: 'api', type: 'number', description: '限流配置：1分钟内最大请求次数，0表示不限流，默认3', min: 0, max: 50, accessor: 'rateLimitMaxRequests' },
@@ -831,6 +832,7 @@ export class Envs {
       allowedPlatforms: this.ALLOWED_PLATFORMS,
       token: this.get('TOKEN', '87654321', 'string', true), // token，默认为87654321
       adminToken: this.get('ADMIN_TOKEN', '', 'string', true), // admin token，用于系统管理访问控制
+      commentLinkSecret: this.get('COMMENT_LINK_SECRET', '', 'string', true), // 自包含弹幕链接签名密钥，留空用 TOKEN 派生
       favoriteRequireAdmin: this.get('FAVORITE_REQUIRE_ADMIN', false, 'boolean'), // 收藏写入和管理接口是否必须使用 admin token；列表始终公开
       localDanmuNotRequireAdmin: this.get('LOCAL_DANMU_NOT_REQUIRE_ADMIN', false, 'boolean'),
       sourceOrderArr: this.resolveSourceOrder(), // 源排序

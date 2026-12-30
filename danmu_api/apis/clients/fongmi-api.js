@@ -5,6 +5,7 @@ import { simplized } from "../../utils/zh-util.js";
 import { convertChineseNumber, extractEpisodeTitle, extractEpisodeNumberFromTitle, extractSeasonNumberFromAnimeTitle, getExplicitSeasonNumber, stripEpisodePlatform, stripNonTitleChars } from "../../utils/common-util.js";
 import { buildEpisodeCatalogs, filterEpisodesByTitle, filterSameEpisodeTitle, getBangumiDataForMatch, resolveCandidateSeason, resolveTitlePreference, scoreAnimePlatform, searchAnime } from "../dandan-api.js";
 import { createPhaseTimer, markStepActive } from "../../utils/pipeline-trace.js";
+import { encodeCommentLink } from "../../utils/comment-link-util.js";
 
 // =====================
 // FongMi 弹幕接口适配
@@ -375,7 +376,7 @@ function resolveFongmiEpisodeTarget(catalogs, target) {
  * @param {string} apiBase 基础地址
  * @returns {Array} 候选分集数组
  */
-function buildFongmiDanmakuItems(catalogs, apiBase) {
+async function buildFongmiDanmakuItems(catalogs, apiBase) {
   const candidates = [];
 
   for (const { anime, data: bangumiData, seasonNumbers } of catalogs) {
@@ -383,8 +384,17 @@ function buildFongmiDanmakuItems(catalogs, apiBase) {
 
     const episodes = filterSameEpisodeTitle(bangumiData.bangumi.episodes, { seasonNumbers });
 
-    episodes.forEach((episode, index) => {
-      const commentUrl = `${apiBase}/api/v2/comment/${encodeURIComponent(episode.episodeId)}?format=xml`;
+    for (let index = 0; index < episodes.length; index++) {
+      const episode = episodes[index];
+      // 自包含链接：源站 url/集标题/剧名编码进链接并签名，冷启动后不依赖内存映射；
+      // episode 无 url 时回退旧 episodeId 格式。
+      const selfContained = await encodeCommentLink({
+        url: episode.url,
+        title: episode.episodeTitle,
+        animeTitle: anime.animeTitle
+      });
+      const commentSegment = selfContained || encodeURIComponent(episode.episodeId);
+      const commentUrl = `${apiBase}/api/v2/comment/${commentSegment}?format=xml`;
       candidates.push({
         anime,
         episode,
@@ -392,7 +402,7 @@ function buildFongmiDanmakuItems(catalogs, apiBase) {
         index,
         commentUrl
       });
-    });
+    }
   }
 
   return candidates;
@@ -465,7 +475,7 @@ export async function getFongmiDanmaku(url, req) {
   const listings = buildEpisodeCatalogs(animes, detailStore, preference, boundaries);
   const catalogs = preference ? [...listings] : listings;
   const target = preference ? resolveFongmiEpisodeTarget(catalogs, episode) : episode;
-  const candidates = buildFongmiDanmakuItems(catalogs, apiBase)
+  const candidates = (await buildFongmiDanmakuItems(catalogs, apiBase))
     .map(item => ({
       ...item,
       score: scoreFongmiEpisodeMatch(item.anime, item.episode, target, item.index, !preferredPlatform, item.seasonNumber),
