@@ -9,7 +9,44 @@ import { titleMatches, getExplicitSeasonNumber, extractSeasonNumberFromAnimeTitl
 // =====================
 // 获取360看源播放链接
 // =====================
+// 360 分集数据常滞后于 B 站更新（如凡人修仙传 360 只到 196 集、B 站已 206+）。
+// 用末集 ep_id 查 B 站 season 接口，只补 360 缺失的数字集，不替换已有链接。
+export function buildMissingBilibiliEpisodes(seasonEpisodes, existingNames) {
+  const existing = new Set([...existingNames].map(name => String(name)));
+  const seen = new Set();
+  const missing = [];
+  for (const episode of seasonEpisodes || []) {
+    const title = String(episode?.title || "").trim();
+    // 同号预告（section_type=1）在 episodes 中排在正片（0）之前，必须跳过
+    if (episode?.section_type != null && Number(episode.section_type) !== 0) continue;
+    if (!/^\d+$/.test(title) || existing.has(title) || seen.has(title)) continue;
+    const url = episode.link || (episode.ep_id ? `https://www.bilibili.com/bangumi/play/ep${episode.ep_id}` : "");
+    if (!url) continue;
+    seen.add(title);
+    missing.push({ name: title, url, title: `【bilibili1】 第${title}集`, sort: title });
+  }
+  return missing.sort((a, b) => Number(a.name) - Number(b.name));
+}
+
 export default class Kan360Source extends BaseSource {
+  async supplementBilibiliEpisodes(links) {
+    const epIds = links.map(link => String(link.url || "").match(/bangumi\/play\/ep(\d+)/)?.[1]).filter(Boolean);
+    if (!epIds.length) return links;
+    try {
+      const res = await httpGet(`https://api.bilibili.com/pgc/view/web/season?ep_id=${epIds[epIds.length - 1]}`, {
+        headers: { "User-Agent": "Mozilla/5.0", "Referer": "https://www.bilibili.com/" },
+      });
+      const missing = buildMissingBilibiliEpisodes(res.data?.result?.episodes, links.map(link => link.name));
+      if (missing.length) {
+        log("info", `[360kan] bilibili season 补齐缺集 ${missing.length} 集: ${missing[0].name}-${missing[missing.length - 1].name}`);
+        return [...links, ...missing].sort((a, b) => Number(a.name) - Number(b.name));
+      }
+    } catch (error) {
+      log("warn", `[360kan] bilibili season 补集失败: ${error && error.message ? error.message : error}`);
+    }
+    return links;
+  }
+
   // 查询360kan综艺详情
   async get360Zongyi(title, entId, site, year) {
     try {
@@ -376,6 +413,10 @@ export default class Kan360Source extends BaseSource {
                 })
             );
             links = zongyiLinks.flat(); // 扁平化所有返回的子链接
+          }
+
+          if (links.length > 0 && links.some(link => /bilibili\.com\/bangumi\/play\/ep\d+/.test(link.url || ""))) {
+            links = await this.supplementBilibiliEpisodes(links);
           }
 
           if (links.length > 0) {
